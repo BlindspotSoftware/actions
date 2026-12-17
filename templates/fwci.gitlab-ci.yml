@@ -20,6 +20,8 @@
 # and GitLab's warning that it found no files to upload is expected. The image's fwci-ci turns the
 # variables into fwci run. A run on the runner needs Docker there: a shell executor with fwci and this
 # repository's fwci-ci on the PATH, or a docker executor set up as in the README's GitLab CI section.
+# The same image is ghcr.io/blindspotsoftware/firmwareci-action:v8: set image: in your job to pull it
+# from there.
 .fwci:
   image: firmwareci/action:v8
   variables:

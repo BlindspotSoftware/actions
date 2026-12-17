@@ -11,26 +11,119 @@ on:
 permissions:
   contents: read
 
+# Two runs would each push their own build under the same new version tag.
+concurrency: docker
+
+env:
+  IMAGE: ghcr.io/blindspotsoftware/firmwareci-action
+  HUB_IMAGE: docker.io/firmwareci/action
+
 jobs:
-  docker:
+  ghcr:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Log in to Docker Hub
+      - name: Log in to GHCR
         env:
-          USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: printf '%s' "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-      - name: Build and push the image as v8 and as the fwci version it holds
-        env:
-          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/action
+      - name: Push the image as v8, and once as the fwci version it holds
         run: |
           set -euo pipefail
+
+          # Only a tag the registry calls unknown is missing; any other answer stops the job.
+          missing() {
+            local answer
+            answer=$(skopeo inspect --raw "docker://$1" 2>&1 > /dev/null) && return 1
+            grep -q 'manifest unknown' <<< "$answer" && return 0
+            echo "::error::$1: $answer"
+            exit 1
+          }
+
+          # Tags only Docker Hub has come first, so a version tag keeps its bytes in both registries.
+          listed=false
+          if hub_tags=$(skopeo list-tags "docker://$HUB_IMAGE" | jq -r '.Tags[]'); then
+            listed=true
+            for tag in $hub_tags; do
+              if missing "$IMAGE:$tag"; then
+                skopeo copy --all --preserve-digests "docker://$HUB_IMAGE:$tag" "docker://$IMAGE:$tag"
+              fi
+            done
+          else
+            echo "::warning::Docker Hub did not list $HUB_IMAGE, so only v8 is pushed"
+          fi
+
           docker build -t "$IMAGE:v8" .
           version=$(docker run --rm "$IMAGE:v8" fwci version | awk '{print $NF}')
-          docker tag "$IMAGE:v8" "$IMAGE:$version"
           docker push "$IMAGE:v8"
-          docker push "$IMAGE:$version"
+
+          # A version tag names fixed bytes.
+          if $listed && missing "$IMAGE:$version"; then
+            skopeo copy --all --preserve-digests "docker://$IMAGE:v8" "docker://$IMAGE:$version"
+          fi
+
+  # Only master's dockerhub environment holds the token of the Docker Hub account blindspotsoftware,
+  # which writes its own repositories and, as a collaborator, firmwareci/action.
+  dockerhub:
+    needs: ghcr
+    runs-on: ubuntu-latest
+    environment: dockerhub
+    permissions:
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        copy:
+          - docker.io/blindspotsoftware/firmwareci-action
+          # The image's name until now, which users and the v8 GitLab template still pull.
+          - docker.io/firmwareci/action
+    steps:
+      - name: Copy v8 and every tag ${{ matrix.copy }} lacks, then compare every tag
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN_BLINDSPOTSOFTWARE }}
+          COPY: ${{ matrix.copy }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$TOKEN" | skopeo login docker.io -u blindspotsoftware --password-stdin
+
+          # A digest is the hash of the manifest's bytes, so they go through a file untouched.
+          digest() {
+            skopeo inspect --raw "docker://$1" > "$RUNNER_TEMP/manifest" || return 1
+            echo "sha256:$(sha256sum < "$RUNNER_TEMP/manifest" | cut -d' ' -f1)"
+          }
+
+          # Only a tag the registry calls unknown is missing; any other answer stops the job.
+          missing() {
+            local answer
+            answer=$(skopeo inspect --raw "docker://$1" 2>&1 > /dev/null) && return 1
+            grep -q 'manifest unknown' <<< "$answer" && return 0
+            echo "::error::$1: $answer"
+            exit 1
+          }
+
+          skopeo copy --all --preserve-digests "docker://$IMAGE:v8" "docker://$COPY:v8"
+
+          tags=$(skopeo list-tags "docker://$IMAGE" | jq -r '.Tags[]')
+          failed=0
+          for tag in $tags; do
+            want=$(digest "$IMAGE:$tag")
+            if missing "$COPY:$tag"; then
+              skopeo copy --all --preserve-digests "docker://$IMAGE:$tag" "docker://$COPY:$tag"
+            fi
+            have=$(digest "$COPY:$tag")
+            # Only v8 moves, and it was copied above, so a different digest is an error, never a copy.
+            if [ "$have" != "$want" ]; then
+              echo "::error::$COPY:$tag is $have, $IMAGE:$tag is $want"
+              failed=1
+            fi
+          done
+          exit "$failed"

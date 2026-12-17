@@ -109,7 +109,8 @@ settings**. `email` and `password` work too. A run on this runner needs none.
 
 [`templates/fwci.gitlab-ci.yml`](templates/fwci.gitlab-ci.yml) has a job to extend, with the same switches as
 variables. It runs the `firmwareci/action:v8` image, which follows the newest fwci within a day; a tag named
-after an fwci version keeps that one:
+after an fwci version keeps that one. To pull it from another registry, set `image:`, see
+[Registries](#registries):
 
 ```yaml
 include:
@@ -117,6 +118,7 @@ include:
 
 firmware-test:
   extends: .fwci
+  image: ghcr.io/blindspotsoftware/firmwareci-action:v8
   variables:
     FWCI_WORKFLOW: crystal-core
     FWCI_BINARIES: Binary=build/coreboot.rom
@@ -153,7 +155,7 @@ the token as a Secret text credential with the ID `fwci-token`:
 
 ```groovy
 pipeline {
-    agent { docker { image 'firmwareci/action:v8' } }
+    agent { docker { image 'ghcr.io/blindspotsoftware/firmwareci-action:v8' } }
     environment {
         FWCI_TOKEN    = credentials('fwci-token')
         FWCI_WORKFLOW = 'QEMU-Q35'
@@ -197,7 +199,7 @@ as its own user with `HOME` at `/`. On an agent with KVM, `--device /dev/kvm` le
 ```groovy
 agent {
     docker {
-        image 'firmwareci/action:v8'
+        image 'ghcr.io/blindspotsoftware/firmwareci-action:v8'
         args '-v /var/run/docker.sock:/var/run/docker.sock --group-add <docker gid>'
     }
 }
@@ -254,11 +256,19 @@ GitHub's. To keep `fwci.log` and `report.xml`, add Forgejo's fork after the acti
       report.xml
 ```
 
+## Registries
+
+The image is `ghcr.io/blindspotsoftware/firmwareci-action`, with the same tags on Docker Hub as
+`blindspotsoftware/firmwareci-action` and `firmwareci/action`. If one registry fails or limits your pulls, use
+another.
+
 ## v7 and Older
 
 `docker://firmwareci/action:v7.0` keeps working as before, with its upper-case inputs, and gets no more changes.
 To move to v8, use `BlindspotSoftware/actions@v8` in GitHub Actions; the v8 image fails a `docker://` step. In
 GitLab CI, extend `.fwci` instead of running `/bin/action` in the v7.0 image.
+
+The same tags are on GHCR: `docker://ghcr.io/blindspotsoftware/firmwareci-action:v7.0` runs the same step.
 
 | v7 | v8 input | v8 GitLab variable |
 | --- | --- | --- |
@@ -276,14 +286,6 @@ GitLab CI, extend `.fwci` instead of running `/bin/action` in the v7.0 image.
 | `ACTION` | `action` | `--action` in `FWCI_ARGS` |
 | `GITHUB_INSTALLATION_ID` | `github_installation_id` | |
 | `CI` | gone, fwci tells the CI itself | gone |
-
-## Development
-
-`action.yml` is a composite action, `Dockerfile` the image with fwci and `fwci-ci` for GitLab CI and
-Jenkins, which `docker.yml` publishes daily as `firmwareci/action:v8` and under the fwci version it holds. The
-`Action` workflow runs the action locally against `test/fixture`, a mock DUT, and on the FirmwareCI dev API
-with the `FWCI_DEV_TOKEN` secret. It also runs `test/fwci-ci.sh` in the image, which checks the `fwci run`
-arguments `fwci-ci` builds.
 
 ## License
 

@@ -46,6 +46,9 @@ FirmwareCI picks the DUT, so `dut` is refused there: give a board a label of its
 On `pull_request` events, leave `commit_hash` unset: the action reports on the PR head. `${{ github.sha }}` is
 GitHub's merge commit, not the commit under test.
 
+A pull request from a fork gets no secrets, so without a `token` the action runs no test there. The step passes
+with a notice that says so.
+
 ## On This Runner
 
 With `local: true` the tests come from this checkout's `.firmwareci` and run one after another on one DUT, with

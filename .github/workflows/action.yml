@@ -147,6 +147,15 @@ jobs:
       - name: A fallback for every input
         run: test "$(cat "$RUNNER_TEMP/args")" = '[run][-w][wf][--fallback][--synced][--no-follow]'
 
+  fork:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # A job can't pretend to come from a fork, so this runs the step's script with its env.
+      - name: Only a fork's pull request without a login is skipped
+        run: bash test/fork.sh
+
   image:
     runs-on: ubuntu-latest
     steps:

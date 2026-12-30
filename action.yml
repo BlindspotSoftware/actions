@@ -195,6 +195,7 @@ runs:
         FWCI_PASSWORD: ${{ inputs.password }}
         FWCI_ORG: ${{ inputs.organization }}
         FWCI_API: ${{ inputs.api }}
+        FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         WORKFLOW: ${{ inputs.workflow }}
         TESTS: ${{ inputs.tests }}
         BINARIES: ${{ inputs.binaries }}
@@ -237,6 +238,12 @@ runs:
         if [ "$LOCAL" = true ] && [ "$SYNCED" = false ]; then
           echo "::error::synced: false sends this checkout's tests to FirmwareCI, and local: true runs them here: drop one."
           exit 1
+        fi
+
+        # GitHub gives a fork's pull request no secrets, and its author can't change that.
+        if [ "$FORK" = true ] && [ "$LOCAL" = false ] && [ -z "$FWCI_TOKEN$FWCI_EMAIL" ]; then
+          echo "::notice title=No firmware was tested::This pull request comes from a fork, so it gets no secrets and can't log in to FirmwareCI."
+          exit 0
         fi
 
         args=(run -w "$WORKFLOW")
